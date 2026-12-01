@@ -35,7 +35,7 @@ function fmtHadith(h, lang) {
 
 export function createServer() {
   const server = new McpServer(
-    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.3.0' },
+    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.4.0' },
     {
       instructions:
         'موصّل لموسوعة الأحاديث النبوية (HadeethEnc.com): أحاديث صحيحة وحسنة مع شروح مبسطة وترجمات لأكثر من 50 لغة. ' +
@@ -66,7 +66,8 @@ export function createServer() {
     async ({ query, limit, category_id, language }) => {
       const r = core.searchHadith(query, { limit, categoryId: category_id });
       if (!r.length) return text(`لا توجد نتائج لـ «${query}» في الموسوعة. الموسوعة تضم الأحاديث المشهورة فقط، فعدم وجود الحديث هنا لا يعني الحكم عليه.`);
-      return text(`نتائج «${query}»:\n${fmtList(r, language || 'en')}\n\nلعرض النص الكامل والشرح استخدم get_hadith برقم الحديث (ومعه language للترجمة).\n${core.ATTRIBUTION}`);
+      const fixedNote = r[0]?.correctedQuery ? `(يبدو أن لوحة المفاتيح كانت إنجليزية؛ تم البحث عن «${r[0].correctedQuery}»)\n` : '';
+      return text(fixedNote + `نتائج «${query}»:\n${fmtList(r, language || 'en')}\n\nلعرض النص الكامل والشرح استخدم get_hadith برقم الحديث (ومعه language للترجمة).\n${core.ATTRIBUTION}`);
     }
   );
 

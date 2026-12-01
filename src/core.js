@@ -1,6 +1,6 @@
 // المنطق الأساسي: الفهرس المحلي + البحث + الاتصال بواجهة HadeethEnc
 import { readFileSync, existsSync } from 'node:fs';
-import { normalize, distance, isArabic } from 'arabic-match';
+import { normalize, distance, isArabic, fixKeyboard } from 'arabic-match';
 import { readdirSync } from 'node:fs';
 
 const API = 'https://hadeethenc.com/api/v1';
@@ -73,18 +73,45 @@ const N = docs.length;
 const idf = (v) => Math.log(1 + N / (postings.get(v)?.size || N));
 const vocab = [...postings.keys()];
 
+// تسامح حسب طول الكلمة (نفس فكرة arabic-match): الحروف المتشابهة (ض/ظ، ص/س، ط/ت، ث/س، ذ/ز...) تكلّف 0.5
+function tolerance(len) {
+  if (len <= 3) return 0.5; // القصيرة: حرف متشابه فقط
+  if (len <= 6) return 1;
+  return 2;
+}
+const expandCache = new Map();
 function expand(qs) {
-  // الكلمة نفسها + الكلمات القريبة إملائيًا (للكلمات 5 حروف وفوق)
+  if (expandCache.has(qs)) return expandCache.get(qs);
   const out = new Map([[qs, 1]]);
-  if (qs.length >= 5) {
+  if (qs.length >= 3 && isArabic(qs)) {
     for (const v of vocab) {
-      if (v !== qs && Math.abs(v.length - qs.length) <= 1 && distance(qs, v, { confusable: true }) <= 1) out.set(v, 0.6);
+      if (v === qs || Math.abs(v.length - qs.length) > 1) continue;
+      const tol = tolerance(Math.max(v.length, qs.length));
+      const d = distance(qs, v, { confusable: true });
+      if (d <= tol) out.set(v, d <= 0.5 ? 0.8 : 0.6);
     }
+  } else if (qs.length >= 5) {
+    for (const v of vocab) if (v !== qs && Math.abs(v.length - qs.length) <= 1 && distance(qs, v) <= 1) out.set(v, 0.6);
   }
+  if (expandCache.size > 5000) expandCache.clear();
+  expandCache.set(qs, out);
   return out;
 }
 
-export function searchHadith(query, { limit = 10, categoryId } = {}) {
+export function searchHadith(query, opts = {}) {
+  const r = searchCore(query, opts);
+  // كيبورد غلط: كتب بالعربي والكيبورد إنجليزي (ghk jyqf ← لا تغضب)
+  if (!r.length && !isArabic(query) && /[a-z;',.\[\]`]/i.test(query)) {
+    const fixed = fixKeyboard(query, { to: 'ar' });
+    if (fixed && fixed !== query) {
+      const r2 = searchCore(fixed, opts);
+      if (r2.length) return r2.map((x) => ({ ...x, correctedQuery: fixed }));
+    }
+  }
+  return r;
+}
+
+function searchCore(query, { limit = 10, categoryId } = {}) {
   const q = norm(query);
   if (!q) return [];
   let qTokens = tokens(query).filter((w) => !STOP.has(w) && !EN_STOP.has(w));
