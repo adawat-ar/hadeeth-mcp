@@ -104,14 +104,18 @@ export function createServer() {
           'استخدمها للتحقق من صحة أي حديث أو قول منتشر، خصوصًا إذا لم يوجد في search_hadith. انقل الحكم بنصه حرفيًا دون اختصار، ولا تعرض الحديث بدون حكمه، وأبقِ الرابط ظاهرًا. ' +
           'Verify hadith authenticity via Dorar.net; always quote the ruling verbatim with its link.',
         inputSchema: {
-          query: z.string().min(2).describe('نص الحديث أو جزء منه، مثل: النظافة من الإيمان'),
-          page: z.number().int().min(1).max(20).default(1),
+          query: z.string().min(2).max(200).describe('نص الحديث أو جزء منه، مثل: النظافة من الإيمان'),
+          limit: z.number().int().min(1).max(20).default(10).describe('عدد النتائج'),
+          grade: z.enum(['all', 'sahih', 'daif']).default('all').describe('all: الكل، sahih: ما حكم المحدثون بصحته أو صحة إسناده، daif: ما حكموا بضعفه أو ضعف إسناده'),
+          match: z.enum(['all', 'any', 'phrase']).default('all').describe('all: كل الكلمات، any: أي كلمة، phrase: الجملة بنصها'),
+          search_in: z.enum(['hadith', 'sharh']).default('hadith').describe('البحث في نص الحديث أو في شروحه'),
         },
         annotations: RO,
       },
-      async ({ query, page }) => {
+      async ({ query, limit, grade, match, search_in }) => {
+        const degree = grade === 'sahih' ? '1,2' : grade === 'daif' ? '3,4' : undefined;
         try {
-          return text(formatDorar(await searchDorar(query, { page }), query));
+          return text(formatDorar(await searchDorar(query, { limit, degree, match, inField: search_in }), query));
         } catch (e) {
           return fail(`تعذر البحث في الدرر السنية: ${e.message}`);
         }

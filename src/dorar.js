@@ -45,19 +45,23 @@ function allow(now = Date.now()) {
 const pick = (o, keys) => { for (const k of keys) if (o?.[k] != null && o[k] !== '') return o[k]; return null; };
 const strip = (s) => (s == null ? null : String(s).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim());
 
+// حقول الاستجابة الرسمية: id, text, narrator, muhaddith, source, page_or_number, grade, degree, takhrij, url, services{sharh,similar,osoul}
 export function normalizeItem(o) {
-  const sharh = pick(o, ['sharh', 'sharh_url', 'sharhUrl', 'explanation_url', 'explanationUrl']);
-  const similar = pick(o, ['similar', 'similar_url', 'similarUrl']);
+  const sv = o?.services || {};
   return {
-    text: strip(pick(o, ['hadith', 'text', 'matn', 'hadeeth', 'content'])),
-    rawi: strip(pick(o, ['rawi', 'narrator', 'raawi'])),
-    mohdith: strip(pick(o, ['mohdith', 'muhaddith', 'mohaddith', 'scholar'])),
-    source: strip(pick(o, ['book', 'source', 'masdar', 'reference'])),
-    page: strip(pick(o, ['numberOrPage', 'page', 'number', 'safha'])),
-    grade: strip(pick(o, ['grade', 'hukm', 'ruling', 'khulasa', 'khulasah', 'status'])),
-    url: pick(o, ['url', 'link', 'href']),
-    sharh: typeof sharh === 'object' ? pick(sharh, ['url', 'link']) : sharh,
-    similar: typeof similar === 'object' ? pick(similar, ['url', 'link']) : similar,
+    id: o?.id ?? null,
+    text: strip(pick(o, ['text', 'hadith', 'matn'])),
+    rawi: strip(pick(o, ['narrator', 'rawi'])),
+    mohdith: strip(pick(o, ['muhaddith', 'mohdith'])),
+    source: strip(pick(o, ['source', 'book'])),
+    page: strip(pick(o, ['page_or_number', 'numberOrPage'])),
+    grade: strip(pick(o, ['grade', 'hukm'])), // يُنقل كما هو حرفيًا
+    degree: o?.degree ?? null,
+    takhrij: strip(pick(o, ['takhrij'])),
+    url: pick(o, ['url']),
+    sharh: sv.sharh || null,
+    similar: sv.similar || null,
+    osoul: sv.osoul || null,
   };
 }
 
@@ -71,25 +75,38 @@ function extractList(json) {
   return [];
 }
 
-export async function searchDorar(query, { page = 1, fetchImpl = fetch } = {}) {
+// المعاملات الرسمية: q (2-200 حرف، مطلوب)، limit (1-20)، degree (1..4 مفصولة بفاصلة)، in (hadith|sharh)، match (any|all|phrase)
+export async function searchDorar(query, { limit = 10, degree, match = 'all', inField = 'hadith', fetchImpl = fetch } = {}) {
   if (!TOKEN) throw new Error('خدمة الدرر السنية غير مفعّلة على هذا الخادم');
-  const q = String(query || '').trim();
-  if (!q) return [];
-  const key = `${q}|${page}`;
+  const q = String(query || '').trim().slice(0, 200);
+  if (q.length < 2) return [];
+  const key = [q, limit, degree || '', match, inField].join('|');
   const hit = cacheGet(key);
   if (hit) return hit;
   if (!allow()) throw new Error('تم بلوغ حد الطلبات المؤقت، حاول بعد دقيقة');
 
   const u = new URL(`${BASE}/api/v1/hadith/search`);
   u.searchParams.set(QUERY_PARAM, q);
-  if (page > 1) u.searchParams.set('page', page);
+  u.searchParams.set('limit', Math.max(1, Math.min(20, limit)));
+  if (degree) u.searchParams.set('degree', degree);
+  if (match && match !== 'all') u.searchParams.set('match', match);
+  if (inField && inField !== 'hadith') u.searchParams.set('in', inField);
   const r = await fetchImpl(u, {
     headers: { authorization: `Bearer ${TOKEN}`, accept: 'application/json', 'user-agent': 'hadeeth-mcp (+https://github.com/adawat-ar/hadeeth-mcp)' },
     signal: AbortSignal.timeout(15000),
   });
-  if (r.status === 401 || r.status === 403) throw new Error('مفتاح الدرر السنية مرفوض');
-  if (r.status === 429) throw new Error('الدرر السنية: تم تجاوز حد الطلبات');
-  if (!r.ok) throw new Error(`الدرر السنية: خطأ ${r.status}`);
+  if (!r.ok) {
+    let code = '';
+    try { const e = await r.json(); code = e?.error?.code || e?.code || e?.error || ''; } catch {}
+    const msg = {
+      401: 'مفتاح الدرر السنية مفقود أو غير صالح أو منتهي (token_missing/token_invalid)',
+      403: 'الحساب موقوف أو لا يملك صلاحية الموسوعة الحديثية (client_disabled/encyclopedia_not_allowed)',
+      422: 'معامل ناقص أو خارج الحدود (invalid_request) — نص البحث من 2 إلى 200 حرف',
+      429: 'تم تجاوز حد الطلبات في الدقيقة (rate_limit_exceeded)، حاول بعد دقيقة',
+      503: 'خدمة البحث في الدرر السنية متوقفة مؤقتًا (service_unavailable)',
+    }[r.status];
+    throw new Error(`الدرر السنية: ${msg || `خطأ ${r.status}`}${code && typeof code === 'string' && !msg ? ` (${code})` : ''}`);
+  }
   const items = extractList(await r.json()).map(normalizeItem).filter((x) => x.text && x.grade); // لا حديث بدون حكم
   cacheSet(key, items);
   return items;
@@ -105,8 +122,10 @@ export function formatDorar(items, query) {
     out.push(`- **المحدث:** ${h.mohdith || '—'}`);
     out.push(`- **المصدر:** ${h.source || '—'}${h.page ? ` — ${h.page}` : ''}`);
     out.push(`- **خلاصة حكم المحدث:** ${h.grade}`);
+    if (h.takhrij) out.push(`- **التخريج:** ${h.takhrij}`);
     if (h.url) out.push(`- **الرابط:** ${h.url}`);
     if (h.sharh) out.push(`- **الشرح:** ${h.sharh}`);
+    if (h.similar) out.push(`- **أحاديث مشابهة:** ${h.similar}`);
     out.push('');
   });
   out.push('---', DORAR_ATTRIBUTION);
