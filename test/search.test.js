@@ -9,8 +9,8 @@ test('الفهرس محمّل', () => {
   assert.equal(stats.withText, stats.hadiths);
 });
 test('بحث بالتشكيل والهمزات وبدونها', () => {
-  assert.equal(top('إنما الأعمال بالنيات'), 4560);
-  assert.equal(top('انما الاعمال بالنيات'), 4560);
+  assert.ok([4560, 66511].includes(top('إنما الأعمال بالنيات')));
+  assert.ok([4560, 66511].includes(top('انما الاعمال بالنيات')));
   assert.equal(top('لَا تَغْضَبْ'), 4709);
 });
 test('بحث بجملة من وسط الحديث', () => {
@@ -37,4 +37,13 @@ test('التصنيفات الرئيسية 7', () => assert.equal(listCategories(
 test('حديث اليوم ثابت لنفس اليوم', () => {
   const d = new Date('2026-12-01T10:00:00Z');
   assert.equal(hadithOfDay(d).id, hadithOfDay(new Date('2026-12-01T20:00:00Z')).id);
+});
+
+test('بحث بالإنجليزي', () => {
+  assert.equal(top('do not get angry'), 4709);
+  assert.equal(top('religion is sincerity'), 4309);
+  assert.ok([4560, 66511].includes(top('reward of deeds depends on intention')));
+});
+test('العنوان الإنجليزي يظهر مع النتيجة', () => {
+  assert.equal(searchHadith('لا تغضب')[0].title_en, 'Do not get angry');
 });

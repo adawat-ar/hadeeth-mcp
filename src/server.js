@@ -7,8 +7,14 @@ const RO = { readOnlyHint: true, openWorldHint: true };
 const text = (s) => ({ content: [{ type: 'text', text: s }] });
 const fail = (s) => ({ content: [{ type: 'text', text: s }], isError: true });
 
-const fmtList = (items) =>
-  items.map((h, i) => `${i + 1}. [${h.id}] ${h.title}${h.grade ? ` — ${h.grade}` : ''}${h.attribution ? ` (${h.attribution})` : ''}`).join('\n');
+// كل نتيجة بعنوانين: عربي + إنجليزي (أو لغة المستخدم إن طلبها)
+const fmtList = (items, lang = 'en') =>
+  items
+    .map((h, i) => {
+      const other = h.titles?.[lang] || h.title_en;
+      return `${i + 1}. [${h.id}] ${h.title}${other ? `\n   ${lang !== 'en' && h.titles?.[lang] ? '' : 'EN: '}${other}` : ''}${h.grade ? `\n   الدرجة: ${h.grade}` : ''}${h.attribution ? ` — ${h.attribution}` : ''}`;
+    })
+    .join('\n');
 
 const L = {
   ar: { attr: 'التخريج', grade: 'الدرجة', expl: 'الشرح', hints: 'من فوائد الحديث', words: 'معاني الكلمات', ref: 'المراجع', src: core.ATTRIBUTION, asis: 'النص منقول كما هو دون تعديل.' },
@@ -28,7 +34,7 @@ function fmtHadith(h, lang) {
 
 export function createServer() {
   const server = new McpServer(
-    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.1.0' },
+    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.2.0' },
     {
       instructions:
         'موصّل لموسوعة الأحاديث النبوية (HadeethEnc.com): أحاديث صحيحة وحسنة مع شروح مبسطة وترجمات لأكثر من 50 لغة. ' +
@@ -41,18 +47,19 @@ export function createServer() {
     'search_hadith',
     {
       title: 'البحث في الأحاديث',
-      description: 'يبحث في أحاديث الموسوعة (نحو 3500 حديث بالعربية) بكلمة أو جملة من نص الحديث أو موضوعه. يتسامح مع التشكيل والهمزات والتاء المربوطة والأخطاء الإملائية البسيطة. يرجع رقم الحديث وعنوانه ودرجته وتخريجه.',
+      description: 'يبحث في أحاديث الموسوعة (نحو 3500 حديث) بكلمة أو جملة من نص الحديث أو موضوعه، بالعربية أو الإنجليزية أو لغات أخرى (fr, ur, id, tr, bn, ru, es). يتسامح مع التشكيل والهمزات والأخطاء الإملائية البسيطة. يرجع رقم الحديث وعنوانه بالعربية والإنجليزية ودرجته وتخريجه. Search hadiths in Arabic, English or other languages; results show Arabic + English titles.',
       inputSchema: {
         query: z.string().min(1).describe('كلمات من الحديث أو موضوعه، مثل: إنما الأعمال بالنيات'),
         limit: z.number().int().min(1).max(30).default(10).describe('عدد النتائج'),
         category_id: z.number().int().optional().describe('حصر البحث في تصنيف (من list_categories)'),
+        language: z.string().min(2).max(4).optional().describe('لغة العنوان الثاني في النتائج (الافتراضي en)'),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ query, limit, category_id }) => {
+    async ({ query, limit, category_id, language }) => {
       const r = core.searchHadith(query, { limit, categoryId: category_id });
       if (!r.length) return text(`لا توجد نتائج لـ «${query}» في الموسوعة. الموسوعة تضم الأحاديث المشهورة فقط، فعدم وجود الحديث هنا لا يعني الحكم عليه.`);
-      return text(`نتائج «${query}»:\n${fmtList(r)}\n\nلعرض النص الكامل والشرح استخدم get_hadith برقم الحديث.\n${core.ATTRIBUTION}`);
+      return text(`نتائج «${query}»:\n${fmtList(r, language || 'en')}\n\nلعرض النص الكامل والشرح استخدم get_hadith برقم الحديث (ومعه language للترجمة).\n${core.ATTRIBUTION}`);
     }
   );
 
@@ -60,7 +67,7 @@ export function createServer() {
     'get_hadith',
     {
       title: 'عرض حديث مع شرحه',
-      description: 'يجلب الحديث كاملًا برقمه: النص، التخريج، الدرجة، الشرح المبسط، الفوائد، معاني الكلمات. يدعم الترجمة لأكثر من 50 لغة (ar, en, fr, ur, id, tr, ...).',
+      description: 'يجلب الحديث كاملًا برقمه: النص، التخريج، الدرجة، الشرح المبسط، الفوائد، معاني الكلمات. يدعم الترجمة لأكثر من 50 لغة (ar, en, fr, ur, id, tr, ...). مع language غير العربية يعرض النص العربي الأصلي ثم الترجمة.',
       inputSchema: {
         id: z.number().int().positive().describe('رقم الحديث'),
         language: z.string().min(2).max(4).default('ar').describe('رمز اللغة، الافتراضي ar'),
@@ -69,9 +76,31 @@ export function createServer() {
     },
     async ({ id, language }) => {
       try {
-        return text(fmtHadith(await core.getHadith(id, language), language));
+        const h = await core.getHadith(id, language);
+        if (language === 'ar') return text(fmtHadith(h, 'ar'));
+        const ar = await core.getHadith(id, 'ar').catch(() => null);
+        const head = ar ? `# ${ar.title}\n\n${ar.hadeeth}\n\n**${ar.attribution || ''}** — ${ar.grade || ''}\n\n━━━━━━━━━━━━\n\n` : '';
+        return text(head + fmtHadith(h, language));
       } catch (e) {
         return fail(`تعذر جلب الحديث ${id}${language !== 'ar' ? ` باللغة ${language} (قد لا تتوفر ترجمته)` : ''}: ${e.message}`);
+      }
+    }
+  );
+
+  server.registerTool(
+    'list_languages',
+    {
+      title: 'لغات الترجمة',
+      description: 'يعرض كل اللغات المتاحة لترجمة الأحاديث وشروحها (أكثر من 50 لغة) مع رموزها لاستخدامها في get_hadith.',
+      inputSchema: {},
+      annotations: RO,
+    },
+    async () => {
+      try {
+        const l = await core.languages();
+        return text(`اللغات المتاحة (${l.length}):\n${l.map((x) => `${x.code} — ${x.native}`).join('\n')}\n\nملاحظة: ليست كل الأحاديث مترجمة لكل اللغات.`);
+      } catch (e) {
+        return fail(`تعذر جلب اللغات: ${e.message}`);
       }
     }
   );

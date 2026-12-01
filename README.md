@@ -8,6 +8,7 @@
 ## ليش هذا الموصّل؟
 
 - **عربي أولًا:** البحث يتسامح مع التشكيل والهمزات (أ/ا/إ) والتاء المربوطة والألف المقصورة والأخطاء الإملائية البسيطة. يشتغل على مكتبة [arabic-match](https://github.com/adawat-ar/arabic-match).
+- **عربي وإنجليزي:** كل نتيجة تطلع بعنوانها العربي والإنجليزي، وتقدر تبحث بالإنجليزي، ومعه عناوين بالفرنسي والأردو والإندونيسي والتركي والبنغالي والروسي والإسباني.
 - **يبحث في النص الكامل:** مو بس في العنوان. تقدر تبحث بجملة من وسط الحديث.
 - **ما يخترع:** إذا القول مو موجود في الموسوعة، مثل «الجنة تحت أقدام الأمهات» أو «النظافة من الإيمان»، يقول ذلك صراحة.
 - **أمانة النقل:** ينقل النص والشرح كما هما دون تعديل، ويذكر المصدر ورابط الحديث دائمًا.
@@ -16,8 +17,9 @@
 
 | الأداة | الوظيفة |
 |---|---|
-| `search_hadith` | بحث بكلمة أو جملة أو موضوع. يرجع رقم الحديث وعنوانه ودرجته وتخريجه |
+| `search_hadith` | بحث بكلمة أو جملة أو موضوع، بالعربي أو الإنجليزي. يرجع رقم الحديث وعنوانه بالعربي والإنجليزي ودرجته وتخريجه |
 | `get_hadith` | الحديث كامل: النص، التخريج، الدرجة، الشرح، الفوائد، معاني الكلمات، المراجع. يدعم 50+ لغة |
+| `list_languages` | كل لغات الترجمة المتاحة (72 لغة) ورموزها |
 | `list_categories` | تصنيفات الموسوعة: العقيدة، الفقه، الفضائل والآداب… |
 | `list_hadiths_by_category` | أحاديث تصنيف معيّن، مع الصفحات |
 | `hadith_of_the_day` | حديث اليوم (نفسه لكل الناس في نفس اليوم) أو حديث عشوائي |
@@ -48,7 +50,7 @@ npm run update-data  # تحديث الفهرس من الموسوعة (~دقيق�
 
 ## البيانات
 
-- الفهرس في `data/`: 3574 حديثًا بالعربية مع نصوصها وتخريجها ودرجتها، و493 تصنيفًا.
+- الفهرس في `data/`: 3574 حديثًا بالعربية مع نصوصها وتخريجها ودرجتها، و493 تصنيفًا، ونصوص 2328 حديثًا بالإنجليزية، وعناوين مترجمة لـ8 لغات.
 - الشرح والترجمات تُجلب مباشرة من واجهة الموسوعة.
 
 ## الحقوق
@@ -71,5 +73,7 @@ MCP server for the [HadeethEnc.com](https://hadeethenc.com) encyclopedia of auth
 - **Hadith details:** full text, grade, explanation, benefits and word meanings, in 50+ languages.
 - **Content:** reproduced verbatim, with attribution.
 
-Tools: `search_hadith`, `get_hadith`, `list_categories`, `list_hadiths_by_category`, `hadith_of_the_day`.
+Bilingual results (Arabic + English titles); search in Arabic, English and 7 other languages.
+
+Tools: `search_hadith`, `get_hadith`, `list_languages`, `list_categories`, `list_hadiths_by_category`, `hadith_of_the_day`.
 Run it with `npm start` (Streamable HTTP at `/mcp`) or `npm run stdio`.

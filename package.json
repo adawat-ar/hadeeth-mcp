@@ -1,13 +1,13 @@
 {
   "name": "hadeeth-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "موصّل MCP لموسوعة الأحاديث النبوية (HadeethEnc.com) — بحث عربي ذكي في الأحاديث الصحيحة مع الشروح",
   "main": "src/server.js",
   "scripts": {
     "start": "node bin/http.js",
     "stdio": "node bin/stdio.js",
     "test": "node --test",
-    "update-data": "node scripts/update-data.js"
+    "update-data": "node scripts/update-data.js && node scripts/update-translations.js"
   },
   "keywords": [
     "mcp",
