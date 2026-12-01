@@ -1,0 +1,136 @@
+// تعريف أدوات الموصّل
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import * as core from './core.js';
+
+const RO = { readOnlyHint: true, openWorldHint: true };
+const text = (s) => ({ content: [{ type: 'text', text: s }] });
+const fail = (s) => ({ content: [{ type: 'text', text: s }], isError: true });
+
+const fmtList = (items) =>
+  items.map((h, i) => `${i + 1}. [${h.id}] ${h.title}${h.grade ? ` — ${h.grade}` : ''}${h.attribution ? ` (${h.attribution})` : ''}`).join('\n');
+
+const L = {
+  ar: { attr: 'التخريج', grade: 'الدرجة', expl: 'الشرح', hints: 'من فوائد الحديث', words: 'معاني الكلمات', ref: 'المراجع', src: core.ATTRIBUTION, asis: 'النص منقول كما هو دون تعديل.' },
+  en: { attr: 'Reported by', grade: 'Grade', expl: 'Explanation', hints: 'Benefits', words: 'Word meanings', ref: 'References', src: 'Source: Encyclopedia of Translated Prophetic Hadiths — HadeethEnc.com', asis: 'Text reproduced as-is without modification.' },
+};
+function fmtHadith(h, lang) {
+  const t = L[lang] || L.en;
+  const out = [`# ${h.title}`, '', h.hadeeth];
+  if (h.attribution || h.grade) out.push('', `**${t.attr}:** ${h.attribution || '—'}  |  **${t.grade}:** ${h.grade || '—'}`);
+  if (h.explanation) out.push('', `## ${t.expl}`, h.explanation);
+  if (h.hints?.length) out.push('', `## ${t.hints}`, ...h.hints.map((x) => `- ${x}`));
+  if (h.words_meanings?.length) out.push('', `## ${t.words}`, ...h.words_meanings.map((w) => `- **${w.word}**: ${w.meaning}`));
+  if (h.reference) out.push('', `## ${t.ref}`, h.reference);
+  out.push('', '---', `${t.src} — ${core.hadithUrl(h.id, lang)}`, t.asis);
+  return out.join('\n');
+}
+
+export function createServer() {
+  const server = new McpServer(
+    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.1.0' },
+    {
+      instructions:
+        'موصّل لموسوعة الأحاديث النبوية (HadeethEnc.com): أحاديث صحيحة وحسنة مع شروح مبسطة وترجمات لأكثر من 50 لغة. ' +
+        'ابحث بـ search_hadith ثم اجلب النص الكامل والشرح بـ get_hadith. انقل نص الحديث والشرح كما هو دون تعديل، واذكر المصدر ورابط الحديث دائمًا. ' +
+        'الموسوعة لا تغطي كل الأحاديث؛ إذا لم يوجد الحديث فقل ذلك ولا تنسب للنبي ﷺ شيئًا من عندك، ولا تُصدر فتاوى.',
+    }
+  );
+
+  server.registerTool(
+    'search_hadith',
+    {
+      title: 'البحث في الأحاديث',
+      description: 'يبحث في أحاديث الموسوعة (نحو 3500 حديث بالعربية) بكلمة أو جملة من نص الحديث أو موضوعه. يتسامح مع التشكيل والهمزات والتاء المربوطة والأخطاء الإملائية البسيطة. يرجع رقم الحديث وعنوانه ودرجته وتخريجه.',
+      inputSchema: {
+        query: z.string().min(1).describe('كلمات من الحديث أو موضوعه، مثل: إنما الأعمال بالنيات'),
+        limit: z.number().int().min(1).max(30).default(10).describe('عدد النتائج'),
+        category_id: z.number().int().optional().describe('حصر البحث في تصنيف (من list_categories)'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ query, limit, category_id }) => {
+      const r = core.searchHadith(query, { limit, categoryId: category_id });
+      if (!r.length) return text(`لا توجد نتائج لـ «${query}» في الموسوعة. الموسوعة تضم الأحاديث المشهورة فقط، فعدم وجود الحديث هنا لا يعني الحكم عليه.`);
+      return text(`نتائج «${query}»:\n${fmtList(r)}\n\nلعرض النص الكامل والشرح استخدم get_hadith برقم الحديث.\n${core.ATTRIBUTION}`);
+    }
+  );
+
+  server.registerTool(
+    'get_hadith',
+    {
+      title: 'عرض حديث مع شرحه',
+      description: 'يجلب الحديث كاملًا برقمه: النص، التخريج، الدرجة، الشرح المبسط، الفوائد، معاني الكلمات. يدعم الترجمة لأكثر من 50 لغة (ar, en, fr, ur, id, tr, ...).',
+      inputSchema: {
+        id: z.number().int().positive().describe('رقم الحديث'),
+        language: z.string().min(2).max(4).default('ar').describe('رمز اللغة، الافتراضي ar'),
+      },
+      annotations: RO,
+    },
+    async ({ id, language }) => {
+      try {
+        return text(fmtHadith(await core.getHadith(id, language), language));
+      } catch (e) {
+        return fail(`تعذر جلب الحديث ${id}${language !== 'ar' ? ` باللغة ${language} (قد لا تتوفر ترجمته)` : ''}: ${e.message}`);
+      }
+    }
+  );
+
+  server.registerTool(
+    'list_categories',
+    {
+      title: 'تصنيفات الأحاديث',
+      description: 'يعرض تصنيفات الموسوعة (العقيدة، الفقه، الفضائل والآداب، ...). بدون parent_id يعرض التصنيفات الرئيسية.',
+      inputSchema: { parent_id: z.number().int().optional().describe('رقم التصنيف الأب لعرض فروعه') },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ parent_id }) => {
+      const r = core.listCategories(parent_id);
+      if (!r.length) return text('لا توجد تصنيفات فرعية. استخدم list_hadiths_by_category لعرض أحاديثه.');
+      const head = parent_id ? `فروع: ${core.categoryPath(parent_id)}\n` : 'التصنيفات الرئيسية:\n';
+      return text(head + r.map((c) => `- [${c.id}] ${c.title} — ${c.count} حديث${c.hasChildren ? ' (له فروع)' : ''}`).join('\n'));
+    }
+  );
+
+  server.registerTool(
+    'list_hadiths_by_category',
+    {
+      title: 'أحاديث تصنيف',
+      description: 'يعرض أحاديث تصنيف معيّن مع التنقل بين الصفحات.',
+      inputSchema: {
+        category_id: z.number().int().describe('رقم التصنيف'),
+        page: z.number().int().min(1).default(1),
+        per_page: z.number().int().min(1).max(50).default(20),
+      },
+      annotations: RO,
+    },
+    async ({ category_id, page, per_page }) => {
+      try {
+        const r = await core.listByCategory(category_id, { page, perPage: per_page });
+        return text(`${core.categoryPath(category_id)} — صفحة ${r.page} من ${r.lastPage} (${r.total} حديث)\n${r.items.map((h) => `- [${h.id}] ${h.title}`).join('\n')}`);
+      } catch (e) {
+        return fail(`تعذر جلب التصنيف: ${e.message}`);
+      }
+    }
+  );
+
+  server.registerTool(
+    'hadith_of_the_day',
+    {
+      title: 'حديث اليوم',
+      description: 'يرجع حديثًا ثابتًا لكل يوم (نفس الحديث لكل المستخدمين في اليوم نفسه)، أو حديثًا عشوائيًا إذا random=true. مفيد للرسائل اليومية والتذكير.',
+      inputSchema: { random: z.boolean().default(false) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ random }) => {
+      const h = random ? core.randomHadith() : core.hadithOfDay();
+      try {
+        return text(fmtHadith(await core.getHadith(h.id), 'ar'));
+      } catch {
+        return text(`${fmtList([h])}\n${h.url}`);
+      }
+    }
+  );
+
+  return server;
+}
