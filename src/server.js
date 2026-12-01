@@ -2,6 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import * as core from './core.js';
+import { dorarEnabled, searchDorar, formatDorar } from './dorar.js';
 
 const RO = { readOnlyHint: true, openWorldHint: true };
 const text = (s) => ({ content: [{ type: 'text', text: s }] });
@@ -34,13 +35,17 @@ function fmtHadith(h, lang) {
 
 export function createServer() {
   const server = new McpServer(
-    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.2.1' },
+    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.3.0' },
     {
       instructions:
         'موصّل لموسوعة الأحاديث النبوية (HadeethEnc.com): أحاديث صحيحة وحسنة مع شروح مبسطة وترجمات لأكثر من 50 لغة. ' +
         'كلما سأل المستخدم عن حديث نبوي أو نصّه أو صحته أو شرحه أو تخريجه أو أحاديث في موضوع ما، استخدم هذه الأدوات أولًا ولا تجب من الذاكرة، حتى لو كنت تعرف الحديث. ' +
         'Whenever the user asks about any hadith (text, authenticity, explanation, source, or hadiths on a topic), ALWAYS call search_hadith first instead of answering from memory. ' +
-        'ابحث بـ search_hadith ثم اجلب النص الكامل والشرح بـ get_hadith. انقل نص الحديث والشرح كما هو دون تعديل، واذكر المصدر ورابط الحديث دائمًا. ' +
+        'ابحث بـ search_hadith ثم اجلب النص الكامل والشرح بـ get_hadith. ' +
+        (dorarEnabled()
+          ? 'للتحقق من صحة حديث غير موجود في الموسوعة، أو عند السؤال عن درجته وأحكام المحدثين عليه، استخدم check_hadith_dorar (الدرر السنية) وانقل «خلاصة حكم المحدث» بنصه حرفيًا مع الرابط. '
+          : '') +
+        ' انقل نص الحديث والشرح كما هو دون تعديل، واذكر المصدر ورابط الحديث دائمًا. ' +
         'الموسوعة لا تغطي كل الأحاديث؛ إذا لم يوجد الحديث فقل ذلك ولا تنسب للنبي ﷺ شيئًا من عندك، ولا تُصدر فتاوى.',
     }
   );
@@ -88,6 +93,31 @@ export function createServer() {
       }
     }
   );
+
+  if (dorarEnabled()) {
+    server.registerTool(
+      'check_hadith_dorar',
+      {
+        title: 'التحقق من صحة حديث — الدرر السنية',
+        description:
+          'يبحث في الموسوعة الحديثية بالدرر السنية (مئات الآلاف من الأحاديث) ويرجع لكل نتيجة: النص، الراوي، المحدث، المصدر، وخلاصة حكم المحدث (صحيح/ضعيف/موضوع...) مع الرابط. ' +
+          'استخدمها للتحقق من صحة أي حديث أو قول منتشر، خصوصًا إذا لم يوجد في search_hadith. انقل الحكم بنصه حرفيًا دون اختصار، ولا تعرض الحديث بدون حكمه، وأبقِ الرابط ظاهرًا. ' +
+          'Verify hadith authenticity via Dorar.net; always quote the ruling verbatim with its link.',
+        inputSchema: {
+          query: z.string().min(2).describe('نص الحديث أو جزء منه، مثل: النظافة من الإيمان'),
+          page: z.number().int().min(1).max(20).default(1),
+        },
+        annotations: RO,
+      },
+      async ({ query, page }) => {
+        try {
+          return text(formatDorar(await searchDorar(query, { page }), query));
+        } catch (e) {
+          return fail(`تعذر البحث في الدرر السنية: ${e.message}`);
+        }
+      }
+    );
+  }
 
   server.registerTool(
     'list_languages',
