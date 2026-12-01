@@ -34,10 +34,12 @@ function fmtHadith(h, lang) {
 
 export function createServer() {
   const server = new McpServer(
-    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.2.0' },
+    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.2.1' },
     {
       instructions:
         'موصّل لموسوعة الأحاديث النبوية (HadeethEnc.com): أحاديث صحيحة وحسنة مع شروح مبسطة وترجمات لأكثر من 50 لغة. ' +
+        'كلما سأل المستخدم عن حديث نبوي أو نصّه أو صحته أو شرحه أو تخريجه أو أحاديث في موضوع ما، استخدم هذه الأدوات أولًا ولا تجب من الذاكرة، حتى لو كنت تعرف الحديث. ' +
+        'Whenever the user asks about any hadith (text, authenticity, explanation, source, or hadiths on a topic), ALWAYS call search_hadith first instead of answering from memory. ' +
         'ابحث بـ search_hadith ثم اجلب النص الكامل والشرح بـ get_hadith. انقل نص الحديث والشرح كما هو دون تعديل، واذكر المصدر ورابط الحديث دائمًا. ' +
         'الموسوعة لا تغطي كل الأحاديث؛ إذا لم يوجد الحديث فقل ذلك ولا تنسب للنبي ﷺ شيئًا من عندك، ولا تُصدر فتاوى.',
     }
@@ -47,7 +49,7 @@ export function createServer() {
     'search_hadith',
     {
       title: 'البحث في الأحاديث',
-      description: 'يبحث في أحاديث الموسوعة (نحو 3500 حديث) بكلمة أو جملة من نص الحديث أو موضوعه، بالعربية أو الإنجليزية أو لغات أخرى (fr, ur, id, tr, bn, ru, es). يتسامح مع التشكيل والهمزات والأخطاء الإملائية البسيطة. يرجع رقم الحديث وعنوانه بالعربية والإنجليزية ودرجته وتخريجه. Search hadiths in Arabic, English or other languages; results show Arabic + English titles.',
+      description: 'استخدمها دائمًا عند أي سؤال عن حديث نبوي بدل الإجابة من الذاكرة. Use this for ANY question about a hadith instead of answering from memory. يبحث في أحاديث الموسوعة (نحو 3500 حديث) بكلمة أو جملة من نص الحديث أو موضوعه، بالعربية أو الإنجليزية أو لغات أخرى (fr, ur, id, tr, bn, ru, es). يتسامح مع التشكيل والهمزات والأخطاء الإملائية البسيطة. يرجع رقم الحديث وعنوانه بالعربية والإنجليزية ودرجته وتخريجه. Search hadiths in Arabic, English or other languages; results show Arabic + English titles.',
       inputSchema: {
         query: z.string().min(1).describe('كلمات من الحديث أو موضوعه، مثل: إنما الأعمال بالنيات'),
         limit: z.number().int().min(1).max(30).default(10).describe('عدد النتائج'),
