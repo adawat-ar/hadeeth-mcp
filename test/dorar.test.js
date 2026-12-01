@@ -58,3 +58,37 @@ test('رسائل الأخطاء الرسمية', async () => {
   await assert.rejects(d.searchDorar('محجوب', { fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({}) }) }), /صلاحية/);
   await assert.rejects(d.searchDorar('متوقف', { fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }) }), /متوقفة/);
 });
+
+const card = { meta: {}, data: { id: 'zCStSUO3', text: 'دخل علي رسول الله ﷺ وعندي جاريتان تغنيان', narrator: 'عائشة أم المؤمنين', muhaddith: 'البخاري', source: 'صحيح البخاري', page_or_number: '2906', grade: '[صحيح]', takhrij: 'أخرجه البخاري (2906)، ومسلم (892)', degree: 1,
+  sharh: 'كان رسول الله ﷺ خير الناس لأهل بيته', osoul: ['حدثنا إسماعيل [صحيح البخاري] (4/39)\n2906'],
+  similar: [{ id: 'uuRaADn2', text: 'دخل الحبشة يلعبون', narrator: 'عائشة', muhaddith: 'ابن حجر العسقلاني', source: 'فتح الباري', page_or_number: '2/515', grade: 'إسناده صحيح', degree: 2, url: 'https://dorar.net/h/uuRaADn2' }],
+  url: 'https://dorar.net/h/zCStSUO3' } };
+
+test('بطاقة الحديث: الشرح والأصول والمشابهة', async () => {
+  const calls = [];
+  const c = await d.getDorarHadith('zCStSUO3', { fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => card }; } });
+  assert.match(calls[0], /\/api\/v1\/hadith\/zCStSUO3\?include=sharh%2Cosoul%2Csimilar/);
+  assert.equal(c.grade, '[صحيح]');
+  assert.equal(c.sharhText, 'كان رسول الله ﷺ خير الناس لأهل بيته');
+  assert.equal(c.similarList[0].grade, 'إسناده صحيح');
+  const out = d.formatDorarCard(c);
+  assert.match(out, /أحاديث مشابهة/);
+  assert.match(out, /dorar\.net\/h\/zCStSUO3/);
+});
+test('include مرفوض: يعيد الطلب بدونه', async () => {
+  const calls = [];
+  const f = async (u) => {
+    calls.push(String(u));
+    if (String(u).includes('include')) return { ok: false, status: 403, json: async () => ({ error: { code: 'include_not_allowed' } }) };
+    return { ok: true, status: 200, json: async () => ({ data: { ...card.data, sharh: undefined, osoul: undefined, similar: undefined } }) };
+  };
+  const c = await d.getDorarHadith('abc123x', { fetchImpl: f });
+  assert.equal(calls.length, 2);
+  assert.equal(c.sharhText, null);
+});
+test('معرّف غير صالح يُرفض قبل الطلب', async () => {
+  await assert.rejects(d.getDorarHadith('../etc'), /غير صالح/);
+});
+test('404 رسالة واضحة', async () => {
+  await assert.rejects(d.getDorarHadith('nothere1', { include: [], fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({}) }) }), /لا يوجد/);
+});

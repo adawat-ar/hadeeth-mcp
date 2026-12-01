@@ -2,7 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import * as core from './core.js';
-import { dorarEnabled, searchDorar, formatDorar } from './dorar.js';
+import { dorarEnabled, searchDorar, formatDorar, getDorarHadith, formatDorarCard } from './dorar.js';
 
 const RO = { readOnlyHint: true, openWorldHint: true };
 const text = (s) => ({ content: [{ type: 'text', text: s }] });
@@ -118,6 +118,25 @@ export function createServer() {
           return text(formatDorar(await searchDorar(query, { limit, degree, match, inField: search_in }), query));
         } catch (e) {
           return fail(`تعذر البحث في الدرر السنية: ${e.message}`);
+        }
+      }
+    );
+
+    server.registerTool(
+      'get_hadith_dorar',
+      {
+        title: 'بطاقة حديث — الدرر السنية',
+        description:
+          'يجلب بطاقة حديث من الدرر السنية بمعرّفه (id من نتائج check_hadith_dorar أو من رابط dorar.net/h/<id>): النص، الراوي، المحدث، المصدر، خلاصة الحكم، التخريج، ومع الصلاحية: الشرح وأصول الحديث والأحاديث المشابهة بأحكامها. ' +
+          'انقل الأحكام بنصها حرفيًا مع الروابط.',
+        inputSchema: { id: z.string().min(3).max(40).describe('معرّف الحديث، مثل 45wXAdej') },
+        annotations: RO,
+      },
+      async ({ id }) => {
+        try {
+          return text(formatDorarCard(await getDorarHadith(id)));
+        } catch (e) {
+          return fail(`تعذر جلب البطاقة: ${e.message}`);
         }
       }
     );

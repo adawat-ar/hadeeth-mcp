@@ -76,6 +76,21 @@ function extractList(json) {
 }
 
 // المعاملات الرسمية: q (2-200 حرف، مطلوب)، limit (1-20)، degree (1..4 مفصولة بفاصلة)، in (hadith|sharh)، match (any|all|phrase)
+function headers() {
+  return { authorization: `Bearer ${TOKEN}`, accept: 'application/json', 'user-agent': 'hadeeth-mcp (+https://github.com/adawat-ar/hadeeth-mcp)' };
+}
+async function throwFor(r) {
+  const msg = {
+    401: 'مفتاح الدرر السنية مفقود أو غير صالح أو منتهي (token_missing/token_invalid)',
+    403: 'الحساب موقوف أو لا يملك صلاحية هذه الخدمة (client_disabled/encyclopedia_not_allowed)',
+    404: 'غير موجود (not_found)',
+    422: 'معامل ناقص أو خارج الحدود (invalid_request) — نص البحث من 2 إلى 200 حرف',
+    429: 'تم تجاوز حد الطلبات في الدقيقة (rate_limit_exceeded)، حاول بعد دقيقة',
+    503: 'خدمة البحث في الدرر السنية متوقفة مؤقتًا (service_unavailable)',
+  }[r.status];
+  throw new Error(`الدرر السنية: ${msg || `خطأ ${r.status}`}`);
+}
+
 export async function searchDorar(query, { limit = 10, degree, match = 'all', inField = 'hadith', fetchImpl = fetch } = {}) {
   if (!TOKEN) throw new Error('خدمة الدرر السنية غير مفعّلة على هذا الخادم');
   const q = String(query || '').trim().slice(0, 200);
@@ -110,6 +125,60 @@ export async function searchDorar(query, { limit = 10, degree, match = 'all', in
   const items = extractList(await r.json()).map(normalizeItem).filter((x) => x.text && x.grade); // لا حديث بدون حكم
   cacheSet(key, items);
   return items;
+}
+
+// ---------- بطاقة الحديث: GET /api/v1/hadith/{id}?include=sharh,osoul,similar ----------
+// كل قيمة include تحتاج صلاحية مستقلة من الإدارة؛ نطلب ما في DORAR_INCLUDE، وإن رُفض (include_not_allowed) نعيد بدونها.
+const INCLUDE = (process.env.DORAR_INCLUDE || 'sharh,osoul,similar').split(',').map((x) => x.trim()).filter(Boolean);
+
+export async function getDorarHadith(id, { include = INCLUDE, fetchImpl = fetch } = {}) {
+  if (!TOKEN) throw new Error('خدمة الدرر السنية غير مفعّلة على هذا الخادم');
+  const hid = String(id || '').trim();
+  if (!/^[A-Za-z0-9_-]{3,40}$/.test(hid)) throw new Error('معرّف الحديث غير صالح');
+  const key = `card|${hid}|${include.join(',')}`;
+  const hit = cacheGet(key);
+  if (hit) return hit;
+  if (!allow()) throw new Error('تم بلوغ حد الطلبات المؤقت، حاول بعد دقيقة');
+  const u = new URL(`${BASE}/api/v1/hadith/${encodeURIComponent(hid)}`);
+  if (include.length) u.searchParams.set('include', include.join(','));
+  const r = await fetchImpl(u, { headers: headers(), signal: AbortSignal.timeout(15000) });
+  if (r.status === 403 && include.length) {
+    let code = '';
+    try { const e = await r.json(); code = JSON.stringify(e); } catch {}
+    if (code.includes('include_not_allowed')) return getDorarHadith(hid, { include: [], fetchImpl });
+  }
+  if (r.status === 404) throw new Error('لا يوجد حديث بهذا المعرّف في الدرر السنية');
+  if (!r.ok) await throwFor(r);
+  const json = await r.json();
+  const d = json?.data || {};
+  const card = {
+    ...normalizeItem(d),
+    sharhText: typeof d.sharh === 'string' ? strip(d.sharh) : null,
+    osoul: Array.isArray(d.osoul) ? d.osoul.map((x) => String(x)) : [],
+    similarList: Array.isArray(d.similar) ? d.similar.map(normalizeItem).filter((x) => x.text && x.grade) : [],
+  };
+  if (!card.text || !card.grade) throw new Error('البطاقة بلا نص أو حكم');
+  cacheSet(key, card);
+  return card;
+}
+
+export function formatDorarCard(c) {
+  const out = [`## ${c.text}`, ''];
+  out.push(`- **الراوي:** ${c.rawi || '—'}`);
+  out.push(`- **المحدث:** ${c.mohdith || '—'}`);
+  out.push(`- **المصدر:** ${c.source || '—'}${c.page ? ` — ${c.page}` : ''}`);
+  out.push(`- **خلاصة حكم المحدث:** ${c.grade}`);
+  if (c.takhrij) out.push(`- **التخريج:** ${c.takhrij}`);
+  if (c.url) out.push(`- **الرابط:** ${c.url}`);
+  if (c.sharhText) out.push('', '### الشرح (من الدرر السنية)', c.sharhText);
+  if (c.osoul.length) out.push('', '### أصول الحديث', ...c.osoul.map((x) => `- ${x.replace(/\n/g, ' ')}`));
+  if (c.similarList.length) {
+    out.push('', '### أحاديث مشابهة');
+    c.similarList.forEach((h) => out.push(`- ${h.text} — **${h.mohdith || ''}**، ${h.source || ''}${h.page ? ` (${h.page})` : ''} — **الحكم:** ${h.grade}${h.url ? ` — ${h.url}` : ''}`));
+  }
+  out.push('', '---', DORAR_ATTRIBUTION);
+  out.push('تنبيه للمساعد: انقل الأحكام بنصها حرفيًا دون اختصار، ولا تعرض متنًا بدون حكمه، وأبقِ الروابط ظاهرة.');
+  return out.join('\n');
 }
 
 // صياغة العرض: الحكم ملاصق للحديث دائمًا، بنصه، مع الرابط
