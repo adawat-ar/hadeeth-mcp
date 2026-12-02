@@ -35,7 +35,7 @@ function fmtHadith(h, lang) {
 
 export function createServer() {
   const server = new McpServer(
-    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.4.0' },
+    { name: 'hadeeth-mcp', title: 'موسوعة الأحاديث النبوية', version: '0.4.1' },
     {
       instructions:
         'موصّل لموسوعة الأحاديث النبوية (HadeethEnc.com): أحاديث صحيحة وحسنة مع شروح مبسطة وترجمات لأكثر من 50 لغة. ' +

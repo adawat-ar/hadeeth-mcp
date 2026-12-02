@@ -1,6 +1,6 @@
 {
   "name": "hadeeth-mcp",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "موصّل MCP لموسوعة الأحاديث النبوية (HadeethEnc.com) — بحث عربي ذكي في الأحاديث الصحيحة مع الشروح",
   "main": "src/server.js",
   "scripts": {
